@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import * as ExifReader from 'exifreader';
-import libheif from 'libheif-js/wasm-bundle';
+import type libheif from 'libheif-js/wasm-bundle';
+
+type LibheifModule = typeof libheif;
 
 export interface INgxAdvancedImgHeicConversion {
   exifData: any;
@@ -8,6 +10,26 @@ export interface INgxAdvancedImgHeicConversion {
 }
 
 export class NgxAdvancedImgHeicConverter {
+  private static libheifPromise: Promise<LibheifModule> | null = null;
+
+  /**
+   * Loads the libheif-js WebAssembly bundle on first use and caches it for the current JavaScript context.
+   * A dynamic import keeps libheif-js out of the bundle of every app that imports this library.
+   * @returns Promise resolving to the libheif-js module
+   */
+  private static loadLibheif(): Promise<LibheifModule> {
+    // The specifier must be a string literal so that bundlers can split it into its own chunk.
+    NgxAdvancedImgHeicConverter.libheifPromise ??= import('libheif-js/wasm-bundle')
+      .then((module: any) => (module.default ?? module) as LibheifModule)
+      .catch((error: unknown) => {
+        // clear the cache so that a later call can retry after a failed chunk load
+        NgxAdvancedImgHeicConverter.libheifPromise = null;
+        throw error;
+      });
+
+    return NgxAdvancedImgHeicConverter.libheifPromise;
+  }
+
   /**
    * Converts the result of a libheif-js HEIC decoding into an ImageData object.
    * Based on a helper function used in the heic2any library.
@@ -81,7 +103,8 @@ export class NgxAdvancedImgHeicConverter {
    * @returns ImageData object containing raw pixel data
    */
   public static async decodeHeic(buffer: Uint8Array): Promise<ImageData> {
-    const decoder = new libheif.HeifDecoder();
+    const heif = await NgxAdvancedImgHeicConverter.loadLibheif();
+    const decoder = new heif.HeifDecoder();
     const arrayBuffer = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) as ArrayBuffer;
     let imagesArr = decoder.decode(arrayBuffer);
 
